@@ -23,7 +23,13 @@
  * sets the four parameters. The line and the state are in the pool (zero at boot): ~157 KB. */
 
 #define DL_NC 128u                              /* a block at half the rate: app_audio's 256 frames */
+#if GRIMM_BT                                    /* (GR!MM BT: the line 25.6 KB shorter, its room to the Bluetooth stack: TIME up to 2.9 s) */
+#define DL_LEN 64656u                           /* 2900 ms (63945 samples) + the wow's reach + the right side's 9 ms */
+#define DL_CAP_MS 2900u
+#else
 #define DL_LEN 77456u                           /* 3500 ms (77175 samples) + the wow's reach + the right side's 9 ms */
+#define DL_CAP_MS 3500u
+#endif
 #define DL_SPREAD (198 << 8)                    /* the right side reads 9 ms further back (Q8 samples) */
 #define DL_IN 8192                              /* the voices into the line, Q15: a quarter (headroom for the loop; V2:
                                                  * half of 1.0's, its return twice: loud chords never reach its knee) */
@@ -31,7 +37,12 @@
 #define DL_W1 12467522u                         /* the wow: 0.5 Hz, a block's step (2^32 * 256 / 44100 * Hz) */
 #define DL_W2 4737658u                          /* .. and 0.19 Hz beside it: not quite periodic */
 #define DL_W3 152103765u                        /* the flutter: 6.1 Hz */
-_Static_assert(77175u + 51u + 198u + 2u < DL_LEN, "DELAY: the longest read stays in the line");
+_Static_assert(DL_CAP_MS * 2205u / 100u + 1u + 51u + 198u + 2u < DL_LEN, "DELAY: the longest read stays in the line");
+static uint32_t dl_ms(int32_t v)                /* TIME's ms (DL_MS), up to what the line holds */
+{
+    uint32_t m = DL_MS[clamp(v, 0, 127)];
+    return m > DL_CAP_MS ? DL_CAP_MS : m;
+}
 
 static int16_t dl_buf[DL_LEN] __attribute__((section(".pool")));
 static struct {
@@ -76,7 +87,7 @@ static void tape_render(const int32_t *in, int32_t *out, int32_t *rev, uint32_t 
     fbk = clamp(fbk, 0, 127);
 
     /* this block's settings: TIME (gliding), the wow, the loop's tone, drive and feedback */
-    target = (int32_t)DL_MS[clamp(dl_time, 0, 127)] * 5645;   /* ms -> Q8 samples at 22.05 kHz */
+    target = (int32_t)dl_ms(dl_time) * 5645;   /* ms -> Q8 samples at 22.05 kHz */
     if (!dl.d)
         dl.d = target;                          /* (the first block: no glide from nothing) */
     d0 = dl.d;

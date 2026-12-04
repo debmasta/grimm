@@ -537,7 +537,7 @@ static void ui_slab_make(uint32_t k, slab_t *S)
         if (k == 1u) { uint32_t i = gr_iv(v); put_s(put_u(S->val, (44100u + i / 2u) / (i ? i : 1u)), "/S"); return; }
         break;
     case PG_DELAY:
-        if (k == 0u) { ui_time(S->val, DL_MS[clamp(v, 0, 127)] << 16); return; }
+        if (k == 0u) { ui_time(S->val, dl_ms(v) << 16); return; }
         if (k == 1u) { ui_3(S->val, ((uint32_t)v * 110u + 63u) / 127u); return; }
         break;
     case PG_SPACE:
@@ -1499,7 +1499,7 @@ static void pic_delay(void)                     /* Space: the echoes, smaller ea
     static const int8_t SZ[7] = {24, 20, 17, 14, 11, 8, 5};
     int32_t n = 1 + clamp(dl_fb, 0, 127) * 6 / 127, gap = 2 + clamp(dl_time, 0, 127) * 8 / 127, w = 0, i, x;
     char r[12];
-    ui_time(r, DL_MS[clamp(dl_time, 0, 127)] << 16);
+    ui_time(r, dl_ms(dl_time) << 16);
     ui_caption("DELAY", r);
     for (i = 0; i < n; i++) w += SZ[i] + (i ? gap : 0);
     for (i = 0, x = 120 - w / 2; i < n; x += SZ[i] + gap, i++)

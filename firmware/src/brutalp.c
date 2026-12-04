@@ -536,7 +536,7 @@ static void bp_delay(void)                      /* the echoes, smaller each time
     static const uint8_t HT[7] = {118, 86, 62, 45, 32, 23, 17};
     int32_t n = 1 + clamp(dl_fb, 0, 127) * 6 / 127, gap = 3 + clamp(dl_time, 0, 127) * 5 / 127, i, x = 117 - (n * 24 + (n - 1) * gap) / 2;
     char r[12];
-    ui_time(r, DL_MS[clamp(dl_time, 0, 127)] << 16);
+    ui_time(r, dl_ms(dl_time) << 16);
     bp_ground(1);
     bp_head("DELAY", r, BP_INK);
     for (i = 0; i < n; i++, x += 24 + gap) {
