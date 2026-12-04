@@ -193,7 +193,7 @@ static void ui_head_text(void)
     else if (page == PG_HOME) tempo_text(ui_hr, "> ");   /* (Main: the tempo; a MIDI clock's: "EXT 120.4") */
     else if (P->btn == BTN_SEL) put_u(put_s(ui_hr, "T"), sel + 1u);
     else if (page == PG_ARP) put_s(ui_hr, trk[sel].latch ? "LATCH" : "");   /* (Arp: LATCH, if on) */
-    else if (page == PG_SYSTEM || page == PG_SYS2 || page == PG_SYS3) put_s(ui_hr, "V" APP_VER);   /* (System: the
+    else if (page == PG_SYSTEM || page == PG_SYS2 || page == PG_SYS3 || page == PG_BT) put_s(ui_hr, "V" APP_VER);   /* (System: the
                                                  * version) */
     else if (page == PG_FMALGO || page == PG_FMOP) put_u(put_s(ui_hr, "OP "), (uint32_t)clamp(fm_op, 0, 5) + 1u);   /* (EditFM:
                                                  * the operator) */
@@ -422,6 +422,17 @@ static void ui_slab_make(uint32_t k, slab_t *S)
         }
         else ui_time(S->val, 10u * pow2_q16(clamp(v, 0, 127) * 15));
         return;
+#if GRIMM_BT
+    case PG_BT:                                 /* (GR!MM BT) AUDIO, DEVICE (the row's name), ACTION */
+        if (k == 0u) { put_s(S->val, v ? "ON" : "OFF"); return; }
+        if (k == 1u) {
+            char nm[18];
+            if (gb_row((uint32_t)v, nm)) ui_squeeze(S->val, nm); else put_s(S->val, "-");
+            return;
+        }
+        { static const char *const GA[4] = {"SCAN", "CONNCT", "DISCON", "FORGET"}; put_s(S->val, GA[clamp(v, 0, 3)]); }
+        return;
+#endif
     case PG_SYS3:                               /* (V2) LATCH: FROM SOUND, ALWAYS OFF; VELOCITY: OFF, ON; (V3.0) THEME: its name */
         if (k == 2u) { put_s(S->val, THEME_NAME[clamp(v, 0, (int32_t)THEME_N - 1)]); return; }
         put_s(S->val, k ? (v ? "ON" : "OFF") : v ? "OFF" : "SOUND");
@@ -526,7 +537,7 @@ static void ui_slab_make(uint32_t k, slab_t *S)
         if (k == 1u) { uint32_t i = gr_iv(v); put_s(put_u(S->val, (44100u + i / 2u) / (i ? i : 1u)), "/S"); return; }
         break;
     case PG_DELAY:
-        if (k == 0u) { ui_time(S->val, DL_MS[clamp(v, 0, 127)] << 16); return; }
+        if (k == 0u) { ui_time(S->val, dl_ms(v) << 16); return; }
         if (k == 1u) { ui_3(S->val, ((uint32_t)v * 110u + 63u) / 127u); return; }
         break;
     case PG_SPACE:
@@ -1488,7 +1499,7 @@ static void pic_delay(void)                     /* Space: the echoes, smaller ea
     static const int8_t SZ[7] = {24, 20, 17, 14, 11, 8, 5};
     int32_t n = 1 + clamp(dl_fb, 0, 127) * 6 / 127, gap = 2 + clamp(dl_time, 0, 127) * 8 / 127, w = 0, i, x;
     char r[12];
-    ui_time(r, DL_MS[clamp(dl_time, 0, 127)] << 16);
+    ui_time(r, dl_ms(dl_time) << 16);
     ui_caption("DELAY", r);
     for (i = 0; i < n; i++) w += SZ[i] + (i ? gap : 0);
     for (i = 0, x = 120 - w / 2; i < n; x += SZ[i] + gap, i++)
@@ -2041,6 +2052,33 @@ static void pic_sys3(void)                      /* (V2) SYSTEM 3: LATCH, VELOCIT
     ui_text(PX0 + 6, 156, set.latch & 2u ? "PLAYED (THE KEYS: FULL)" : "VOLUME (AS GR!MM 1.0)", 1, UI_M);
 }
 
+#if GRIMM_BT
+/* (GR!MM BT) BLUETOOTH: the state, then the devices (the paired ones first), DEVICE's row light; OCT+ does ACTION */
+static const char *gb_state_name(uint32_t st)
+{
+    static const char *const N[12] = {"OFF", "SCANNING", "FOUND", "NONE FOUND", "CONNECTING", "LINKED", "SETTING UP",
+                                      "PLAYING", "REFUSED", "NO DEVICE", "FAILED", "READY"};
+    return st < 12u ? N[st] : "?";
+}
+static void pic_bt(void)
+{
+    uint32_t n = gb_rows(), i, from, at = (uint32_t)clamp(gbk_dev, 0, 99);
+    char nm[18];
+    ui_row(0, 0, "AUDIO", gb_is_on() ? gb_state_name(gb_state()) : "OFF", UI_L);
+    if (!n) {
+        ui_text(PX0 + 6, 66, "HEADPHONES IN PAIRING MODE,", 1, UI_M);
+        ui_text(PX0 + 6, 78, "ACTION SCAN, OCT+. THEN THEIR", 1, UI_M);
+        ui_text(PX0 + 6, 90, "ROW ON DEVICE, CONNECT, OCT+", 1, UI_M);
+        return;
+    }
+    from = at > 2u ? at - 2u : 0u;
+    if (from + 5u > n) from = n > 5u ? n - 5u : 0u;
+    for (i = from; i < n && i < from + 5u; i++) {
+        int kind = gb_row(i, nm);
+        ui_row((int32_t)(1u + i - from), i == at, nm, kind == 1 ? "PAIRED" : "NEW", UI_L);
+    }
+}
+#endif
 static void pic_notbuilt(void) { ui_text(120 - 4 * 13, 96, "NOT BUILT YET", 1, UI_M); }
 
 static void ui_pic_draw(void)
@@ -2084,6 +2122,9 @@ static void ui_pic_draw(void)
     case PG_SYSTEM: pic_system(); return;
     case PG_SYS2: pic_sys2(); return;
     case PG_SYS3: pic_sys3(); return;
+#if GRIMM_BT
+    case PG_BT: pic_bt(); return;
+#endif
     default: pic_notbuilt(); return;
     }
 }
@@ -2141,6 +2182,16 @@ static uint32_t ui_pic_key(void)
         UI_H(tf_wow), UI_H(tf_sat), UI_H(tf_tone), UI_H(tf_hiss);
         for (t = 0; t < NT; t++) UI_H(trk[t].fx);
     }
+#if GRIMM_BT
+    if (page == PG_BT) {                        /* (GR!MM BT) the state, the list and its names */
+        char nm[18];
+        UI_H(gb_is_on()), UI_H(gb_state()), UI_H(gb_rows());
+        for (k = 0; k < gb_rows() && k < 12u; k++) {
+            UI_H(gb_row(k, nm));
+            for (t = 0; nm[t]; t++) UI_H(nm[t]);
+        }
+    }
+#endif
     if (page == PG_SYSTEM || page == PG_SYS2 || page == PG_SYS3) {   /* the settings, the links */
         UI_H(set.col), UI_H(set.mch), UI_H(set.tune), UI_H(set.scr), UI_H(set.out), UI_H(set.nlk), UI_H(set.latch);
         for (k = 0; k < NLINK * 5u; k++) UI_H(set.lk[k / 5u][k % 5u]);

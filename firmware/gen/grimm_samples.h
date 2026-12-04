@@ -5505,6 +5505,7 @@ static const uint8_t SMP_FH3[480] = {
 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
+#if !GRIMM_BT
 static const uint8_t SMP_FD3[72164] = {
 119,119,119,151,188,204,154,154,136,1,17,18,68,67,52,83,18,34,50,34,18,138,185,158,170,202,189,188,235,203,170,137,152,0,50,84,67,52,51,52,
 50,1,128,218,187,188,188,219,186,171,171,186,154,152,18,32,71,68,51,36,67,34,49,17,145,186,223,187,170,204,153,9,128,50,68,36,51,82,18,16,
@@ -7311,7 +7312,13 @@ static const uint8_t SMP_FD3[72164] = {
 203,171,171,153,9,16,84,36,68,67,34,35,67,51,51,33,1,152,186,205,187,205,186,202,203,188,188,171,154,154,153,8,34,52,69,68,83,36,67,35,
 34,67,35,2,144,218,188,189,189,203,187,188,186,153,9,33,50,69,68,51,67,51,50,51,35,0,202,219,203,188,188,188,203,203,187,171,138,24,66,84,
 67,36,67,3};
+#endif
 
 static const uint8_t *const SMP_FACT_HDR[SMP_FACT_N] = {SMP_FH0, SMP_FH1, SMP_FH2, SMP_FH3};
+#if GRIMM_BT                     /* (no factory copy of slot 4: RESTORE and the power-on fix leave it as it is) */
+static const uint8_t *const SMP_FACT_DATA[SMP_FACT_N] = {SMP_FD0, SMP_FD1, SMP_FD2, 0};
+static const uint32_t SMP_FACT_LEN[SMP_FACT_N] = {sizeof SMP_FD0, sizeof SMP_FD1, sizeof SMP_FD2, 0};
+#else
 static const uint8_t *const SMP_FACT_DATA[SMP_FACT_N] = {SMP_FD0, SMP_FD1, SMP_FD2, SMP_FD3};
 static const uint32_t SMP_FACT_LEN[SMP_FACT_N] = {sizeof SMP_FD0, sizeof SMP_FD1, sizeof SMP_FD2, sizeof SMP_FD3};
+#endif
