@@ -80,46 +80,76 @@ static int gb_trims(struct ble_rf_trims *t)
 /* ---- boot: the two interrupts' vectors (held until a run) */
 static void gb_attach(void) { bti_attach(); }
 
-/* ---- the audio interrupt: the block, 16-bit, to the SBC encoder (32 frames at a time). 1: it streams */
+/* ---- the audio, last. The audio interrupt only drops its block (16-bit) into a ring; the main loop encodes it
+ * (SBC) and queues the packets (gb_pump, from gb_poll). The audio interrupt does no Bluetooth work at all: a busy
+ * FM-1 gives the headphones a gap (the ring full: the newest blocks left out, then the stream goes on), never the
+ * sound or the FM-1 itself. GB_RN frames: the longest the main loop may stand still (a screen, a save) */
+#define GB_RN 3072u                             /* ~70 ms */
+static int16_t gb_ring[2u * GB_RN] IN_POOL;
+static volatile uint32_t gb_rw, gb_rr;          /* frames written (the audio interrupt), read (the main loop) */
+static volatile uint32_t gb_drop;               /* blocks left out (the ring full) */
+static volatile uint8_t gb_streaming;           /* the main loop's: the headphones play (the FM-1's speaker silent) */
+static uint8_t gb_open;                         /* the audio interrupt fills the ring (AUDIO ON) */
+static int gb_feed(const int32_t *o, uint32_t n)
+{
+    uint32_t w = gb_rw, k, i;
+    int32_t q[64];
+    if (!gb_open)
+        return 0;
+    if (w - gb_rr + n > GB_RN) {                /* (full: this block left out) */
+        gb_drop++;
+        return gb_streaming;
+    }
+    {
+        uint32_t at = w % GB_RN;
+        for (k = 0; k < n; k += 32u) {
+            out_usb16(o + 2u * k, q, 64u);
+            for (i = 0; i < 32u; i++) {
+                gb_ring[2u * at] = (int16_t)q[2u * i];
+                gb_ring[2u * at + 1u] = (int16_t)q[2u * i + 1u];
+                if (++at == GB_RN) at = 0;
+            }
+        }
+    }
+    gb_rw = w + n;
+    return gb_streaming;
+}
 /* Each stream begins with GB_HUSH of silence, then GB_RAMP of fade-in: the link's first packets carry nothing loud */
 #define GB_HUSH 13230u                          /* 300 ms */
 #define GB_RAMP 8820u                           /* 200 ms */
-static uint8_t gb_streaming;
-static uint32_t gb_hush, gb_ramp;              /* this stream's silence still to send; its fade-in so far */
-static int gb_feed(const int32_t *o, uint32_t n)
+static uint32_t gb_hush = GB_HUSH, gb_ramp;     /* this stream's silence still to send; its fade-in so far */
+static void gb_pump(void)                       /* the main loop: what the ring holds, encoded and queued */
 {
-    int32_t q[2u * 32u];
-    uint32_t k, m, i;
-    int on = 0;
-    if (bta.mode == BTA_OFF) {
-        gb_hush = GB_HUSH, gb_ramp = 0;
-        return gb_streaming = 0;
+    int32_t q[64];
+    uint32_t i, r;
+    gb_open = bta.mode != BTA_OFF;
+    if (!gb_open) {
+        gb_rr = gb_rw, gb_streaming = 0, gb_hush = GB_HUSH, gb_ramp = 0;
+        return;
     }
-    for (k = 0; k < n; k += m) {
-        m = n - k > 32u ? 32u : n - k;
-        if (gb_hush) {
-            for (i = 0; i < 2u * m; i++)
-                q[i] = 0;
-        } else {
-            out_usb16(o + 2u * k, q, 2u * m);
-            if (gb_ramp < GB_RAMP) {
-                int32_t g = (int32_t)(gb_ramp * 256u / GB_RAMP);
-                for (i = 0; i < 2u * m; i++)
-                    q[i] = q[i] * g >> 8;
-            }
+    for (r = gb_rr; gb_rw - r >= 32u; r += 32u) {
+        for (i = 0; i < 32u; i++) {
+            uint32_t at = 2u * ((r + i) % GB_RN);
+            q[2u * i] = gb_ring[at], q[2u * i + 1u] = gb_ring[at + 1u];
         }
-        on = bt_audio_feed(q, m);
-        if (!on) {
-            gb_hush = GB_HUSH, gb_ramp = 0;     /* (not streaming: the next stream starts quiet again) */
+        if (gb_hush) {
+            for (i = 0; i < 64u; i++)
+                q[i] = 0;
+            gb_hush = gb_hush > 32u ? gb_hush - 32u : 0u;
+        } else if (gb_ramp < GB_RAMP) {
+            int32_t g = (int32_t)(gb_ramp * 256u / GB_RAMP);
+            for (i = 0; i < 64u; i++)
+                q[i] = q[i] * g >> 8;
+            gb_ramp += 32u;
+        }
+        if (!bt_audio_feed(q, 32u)) {           /* (not streaming: what is waiting dropped; the next stream starts quiet) */
+            r = gb_rw;
+            gb_streaming = 0, gb_hush = GB_HUSH, gb_ramp = 0;
             break;
         }
-        if (gb_hush)
-            gb_hush = gb_hush > m ? gb_hush - m : 0u;
-        else if (gb_ramp < GB_RAMP)
-            gb_ramp += m;
+        gb_streaming = 1;
     }
-    gb_streaming = (uint8_t)on;
-    return on;
+    gb_rr = r;
 }
 
 /* ---- what is kept: a third record in the settings' sector (flash_store.c gb_put / gb_load) */
@@ -199,6 +229,7 @@ static const char *gb_msg;                      /* a line for the header (the pa
 static void gb_poll(void)
 {
     bti_poll();
+    gb_pump();
     if (bta.key_new) {                          /* (our address made, a device bonded or forgotten: kept when quiet) */
         bta.key_new = 0;
         gb_to_rec();
