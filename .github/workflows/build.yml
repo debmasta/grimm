@@ -65,7 +65,7 @@ jobs:
           import re
           cur=None; prev=[]
           for l in open("build/grimm.dis", errors="replace"):
-              m=re.match(r"^[0-9a-f]+ <([\w.]+)>:", l)
+              m=re.match(r"^([A-Za-z_][\w.]*):$", l.strip()) if not l.startswith(" ") else None
               if m: cur=m.group(1); prev=[]; continue
               if re.search(r"\bcall r\d+", l) and cur in ("uECC_generate_random_int","apply_z","XYcZ_addC","XYcZ_add","EccPoint_mult","fm1_ble_rf_exec","btp_put","btp_en_start","bti_poll","double_jacobian_default","x_side_default"):
                   print(cur, "|", " || ".join(x.strip()[-60:] for x in prev[-4:]), "||", l.strip()[-50:])
