@@ -61,6 +61,7 @@ jobs:
       - name: Symbols (for a crash screen's addresses)
         run: |
           "$HOME/.jieli/toolchain/common/bin/objdump" -t build/grimm.elf | grep -E " F | O " | sort > syms.txt; cat syms.txt
+          for a in $(cat tools/crash_addrs.txt 2>/dev/null); do echo "== $a"; grep -n -B40 -A4 "^ *$a:" build/grimm.dis | cut -c1-120 || true; done
 
       - uses: actions/upload-artifact@v4
         with:
