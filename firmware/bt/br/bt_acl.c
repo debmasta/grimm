@@ -304,8 +304,8 @@ static void ba_chan_open(uint32_t c)               /* both configurations done *
 #include "bt_sbc.c"                                /* the SBC encoder the media channel sends (bt_audio_feed) */
 static uint16_t ba_rtp_seq;
 static uint32_t ba_rtp_ts;
-static struct bt_sbc_ctx ba_sbc;
-static int16_t ba_pcm_acc[BT_SBC_SAMPLES_PER_FRAME * 2];
+static struct bt_sbc_ctx ba_sbc IN_POOL;            /* (GR!MM BT: in the pool) */
+static int16_t ba_pcm_acc[BT_SBC_SAMPLES_PER_FRAME * 2] IN_POOL;
 static uint32_t ba_pcm_cnt;
 static uint8_t ba_sbc_init_done;
 
@@ -318,7 +318,7 @@ static uint8_t ba_sbc_init_done;
  * BA_BITPOOL (bt_sbc_frame_len: 4 + 8 + ceil((8 + 16 x bitpool) / 8)); a lower agreed bitpool, or plain stereo, is shorter */
 _Static_assert(4u + 12u + 1u + BA_MFRAMES * (12u + (8u + 16u * BA_BITPOOL + 7u) / 8u) == BP_MQB && BP_MQB <= BP_TXB,
                "bt_page.c BP_MQB: the longest audio packet");
-static uint8_t ba_mbuf[BA_MFRAMES * 128u];
+static uint8_t ba_mbuf[BA_MFRAMES * 128u] IN_POOL;
 static uint32_t ba_mlen, ba_mn;
 static uint8_t ba_live;                            /* bt_audio_feed streams (the audio ISR's) */
 static uint32_t ba_qavg;                           /* the audio packets queued (bt_page.c bp_mq), mean over ~0.7 s, Q8 */

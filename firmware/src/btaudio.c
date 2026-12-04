@@ -60,9 +60,6 @@ static int con_word(const char **p, const char *w)
     *p = s;
     return 1;
 }
-#ifndef FM1_IRQ_UNMASK_DEFINED
-static void fm1_irq_unmask(uint32_t n) { FM1_ICFG(n) |= 1u << ((n & 7u) * 4u); }
-#endif
 
 #include "../bt/br/bt_audio.h"
 struct ble_rf_trims;
@@ -109,7 +106,7 @@ struct gb_rec {
     uint8_t own[6], own_set, nmem;
     struct bta_mem mem[BTA_MEMS];
 };
-static struct gb_rec gb_rec;                    /* as the flash holds it (or will) */
+static struct gb_rec gb_rec IN_POOL;            /* as the flash holds it (or will) */
 static uint8_t gb_dirty;
 static void gb_from_rec(void)
 {
@@ -138,7 +135,7 @@ static int gb_put(void)                         /* the record into the erased se
 }
 static void gb_load(void)                       /* at power-on (a bad or no record: nothing kept) */
 {
-    static uint8_t b[12 + sizeof gb_rec];
+    static uint8_t b[12 + sizeof gb_rec] IN_POOL;
     uint32_t h[3];
     memset(&gb_rec, 0, sizeof gb_rec);
     if (!flash_ok || st_read(GB_AT, b, sizeof b))

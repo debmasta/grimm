@@ -2962,6 +2962,7 @@ static void app_main(void)
             fg_end();
             gb_dirty = 0;
         }
+        gb_poll();                              /* (the stack's receptions: the main loop's, never inside a flash window's wait) */
         if (gb_msg) hd_say(gb_msg), gb_msg = 0;
         if ((gbk_on != 0) != gb_is_on()) {      /* BLUETOOTH's AUDIO turned */
             gb_on(gbk_on != 0);

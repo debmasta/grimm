@@ -390,9 +390,6 @@ static void platform_poll(void)
     int32_t a;
     fm1_wdt_feed();
     usb_retry(fm1_ms);
-#if GRIMM_BT
-    gb_poll();
-#endif
     {                                           /* (rc11: the battery divider ~100 times a second: a supply that sags) */
         static uint32_t bt;
         if (fm1_ms - bt >= 10u) {

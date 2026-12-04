@@ -18,7 +18,7 @@
 
 /* SAFER+ substitution boxes: e[x] = 45^x mod 257 (with e[128]=0), l[x] = log_45(x) (with l[0]=128) */
 static int s_safer_init = 0;
-static uint8_t s_exp[256], s_log[256];
+static uint8_t s_exp[256] IN_POOL, s_log[256] IN_POOL;
 
 static void bts_init_tables(void)
 {
