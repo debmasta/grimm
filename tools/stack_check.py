@@ -68,6 +68,17 @@ RAMT = [f for f in funcs if f.startswith(("rt_flash", "fl_", "spi_", "flash_")) 
 TARGETS = {"app_audio": ENG, "voice_begin": BEG, "app_main": TXT, "ui_region": DRAW, "ui_update": DRAW, "ui_slab_make": TXT,   # (ui_update: the theme's header, pictures, blocks)
            "fl_write": RAMT, "st_read": RAMT, "st_write": RAMT, "ota_erase": RAMT, "sample_flash_erase": RAMT, "smp_erase": RAMT, "smp_write": RAMT,
            "settings_save": RAMT, "gsl_save": RAMT, "flash_probe": RAMT}      # (flash_probe: the chip's id, in RAM)
+# GR!MM BT: the Bluetooth stack's calls through a pointer: micro-ecc's curve functions and its random numbers, Secure
+# Simple Pairing's rng and send (bt_page.c bp_rng, bp_ssp_send), the radio calibration's searches (fm1_rf_cal.h)
+BTCB = [f for f in funcs if f in ("bp_rng", "bp_ssp_send")]
+UECC = [f for f in funcs if re.match(r"(uECC_vli_mmod_fast|vli_mmod_fast|x_side|double_jacobian|mod_sqrt)", f)] + BTCB
+RFC = [f for f in funcs if re.fullmatch(r"fm1_rfc_(txlo_[iq]|put_\w+)", f)]
+for f in ("uECC_generate_random_int", "apply_z", "XYcZ_addC", "XYcZ_add", "EccPoint_mult", "double_jacobian_default",
+          "x_side_default", "uECC_shared_secret", "uECC_make_key", "uECC_compute_public_key", "mod_sqrt_default"):
+    TARGETS[f] = UECC
+for f in ("btp_put", "btp_en_start", "bti_poll", "btp_begin", "btp_lmp"):
+    TARGETS[f] = BTCB
+TARGETS["fm1_ble_rf_exec"] = RFC
 unknown = [f for f in funcs if ind[f] and f not in TARGETS and f != "fm1_cstart"]
 memo, path = {}, {}
 
@@ -95,11 +106,14 @@ def chain(f):
 
 
 u = frame.get("fm1_cstart", 0) + worst("app_main")
-isr = {n: 4 * (3 + 4) + worst(b) for n, b in (("isr_timer5", "fm1_timer5_irq"), ("isr_alnk0", "fm1_alnk0_irq"))}
+ISRS = (("isr_timer5", "fm1_timer5_irq"), ("isr_alnk0", "fm1_alnk0_irq"))
+if "bti_bt_irq" in funcs:                       # (GR!MM BT: the radio's two interrupts, above the audio's during a run)
+    ISRS += (("isr_bti_bt", "bti_bt_irq"), ("isr_bti_slot", "bti_slot_irq"))
+isr = {n: 4 * (3 + 4) + worst(b) for n, b in ISRS}
 s = sum(isr.values())
 print(f"stack check ({dis}):")
 print(f"  user stack:   worst {u} B of {USTACK} ({USTACK - u} B free)   {chain('app_main')}")
-for n, b in (("isr_timer5", "fm1_timer5_irq"), ("isr_alnk0", "fm1_alnk0_irq")):
+for n, b in ISRS:
     print(f"  {n}: {isr[n]} B   {chain(b)}")
 print(f"  system stack: worst {s} B of {SSTACK} (both interrupts nested; {SSTACK - s} B free)")
 if unknown:
