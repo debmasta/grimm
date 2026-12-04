@@ -454,7 +454,11 @@ static void fm1_fault(const fm1_crash_t *c)
                              };
     fm1_audio_stop();
     lcd_fill(0, 0, 240, 240, RGB(160, 0, 0));
+    #if GRIMM_BT
+    draw_text_box(0, 4, 240, &FONT_S, APP_NAME " CRASH " GB_REV, C_WHITE, 1);
+#else
     draw_text_box(0, 4, 240, &FONT_S, APP_NAME " CRASH", C_WHITE, 1);
+#endif
     for (i = 0; i < 13u; i++) {
         uint32_t k, n = 0;
         for (; L[i][n]; n++) b[n] = L[i][n];

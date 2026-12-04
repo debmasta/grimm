@@ -2064,7 +2064,7 @@ static void pic_bt(void)
 {
     uint32_t n = gb_rows(), i, from, at = (uint32_t)clamp(gbk_dev, 0, 99);
     char nm[18];
-    ui_row(0, 0, "AUDIO", gb_is_on() ? gb_state_name(gb_state()) : "OFF", UI_L);
+    ui_row(0, 0, "AUDIO " GB_REV, gb_is_on() ? gb_state_name(gb_state()) : "OFF", UI_L);
     if (!n) {
         ui_text(PX0 + 6, 66, "HEADPHONES IN PAIRING MODE,", 1, UI_M);
         ui_text(PX0 + 6, 78, "ACTION SCAN, OCT+. THEN THEIR", 1, UI_M);

@@ -18,6 +18,7 @@
 #define GRIMM_BT 0
 #endif
 #if GRIMM_BT
+#define GB_REV "BT8"                            /* this build (the crash screen and BLUETOOTH show it: which one runs) */
 #define FELUCCA_BT_AUDIO 1
 #define FELUCCA_FLASH 1
 #define FELUCCA_BT_AFH 1                        /* the channels a headset fails on leave the hopping (bt_afh.c) */

@@ -24,7 +24,7 @@
 
 #define DL_NC 128u                              /* a block at half the rate: app_audio's 256 frames */
 #if GRIMM_BT                                    /* (GR!MM BT: the line 39.9 KB shorter, its room to the Bluetooth stack and its ring: TIME up to 2.55 s) */
-#define DL_LEN 57512u                           /* 2550 ms (56227 samples) + the wow's reach + the right side's 9 ms */
+#define DL_LEN 57256u                           /* 2550 ms (56227 samples) + the wow's reach + the right side's 9 ms */
 #define DL_CAP_MS 2550u
 #else
 #define DL_LEN 77456u                           /* 3500 ms (77175 samples) + the wow's reach + the right side's 9 ms */
