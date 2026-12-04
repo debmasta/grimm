@@ -63,6 +63,8 @@ jobs:
           name: grimm-mac
           path: |
             build/*.fwsc
+            build/grimm.dis
+            build/grimm.elf
             build.log
 
       - name: Published as the release "dev"
