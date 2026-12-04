@@ -61,7 +61,11 @@ void ble_wl82_rx_irq(void) {}
 #define BTI_OFF_EIR_TX 4224u                       /* its EIR (25 B as stock's) */
 #define BTI_TAB_ALLOC (4480u + 2u * 344u)          /* (+ bt_page.c's two DH5 TX buffers, BP_OFF_TXB0 / 1) */
 static uint8_t bti_tab[BTI_TAB_ALLOC] IN_POOL __attribute__((aligned(4)));   /* zeroed (the pool); the engine's DMA */
-static uint8_t bti_le_bb[64] IN_POOL __attribute__((aligned(4)));    /* the LE block's RAM window, no links (`ble`) */
+static uint8_t bti_le_bb[1024] IN_POOL __attribute__((aligned(4)));   /* the LE block's RAM window, no links (`ble`).
+                                                    * (GR!MM BT: 1 KB, not 64 B: the window as BLE's (the instance table,
+                                                    * link 0's 324-byte control block at +0x40, its buffers); with 64 B
+                                                    * what followed it in the pool (TAPE's state) was overwritten while
+                                                    * streaming: the line's write index off its end, then a fault) */
 
 /* ---- what the probe saw (the emulator check reads the first 17 words: tests/bt_inq_emu_test.py) */
 enum { BTI_IDLE, BTI_CLK_RUN, BTI_CLK_DONE, BTI_INQ_RUN, BTI_INQ_DONE, BTI_NO_TRIMS = 0xE1, BTI_LATCH_HUNG = 0xE2 };

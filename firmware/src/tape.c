@@ -104,6 +104,8 @@ static void tape_render(const int32_t *in, int32_t *out, int32_t *rev, uint32_t 
     fb = fbk * 284;                             /* FEEDBACK, Q15: 0 .. 1.1 */
 
     w = dl.w;
+    if (w >= DL_LEN)
+        w = 0;                                  /* (GR!MM BT: a write index off the line never writes past it) */
     {
         int32_t D0 = d0 + dl.m, dD = (d1 + m1) - D0;
         for (i = 0; i < DL_NC; i++) {

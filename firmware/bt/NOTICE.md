@@ -18,4 +18,5 @@ Third-party parts, under their own licences:
   micro-ecc by Kenneth MacKay, BSD-2-Clause (`LICENSES/BSD-2-Clause-micro-ecc.txt`)
 
 Changed here: `br/bt_acl.c` and `br/bt_safer.c` put a few buffers in the pool (`IN_POOL`), for GR!MM's RAM;
+`br/bt_inq.c` gives the LE block a 1 KB window (64 B let it write over what followed);
 `br/bt_acl.c` starts each stream from a fresh SBC encoder (the agreed channel mode) and an empty packet.
