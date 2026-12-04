@@ -17,4 +17,5 @@ Third-party parts, under their own licences:
 - `br/uECC.c`, `uECC.h`, `uECC_vli.h`, `types.h`, `curve-specific.inc`, `platform-specific.inc`, `asm_*.inc`:
   micro-ecc by Kenneth MacKay, BSD-2-Clause (`LICENSES/BSD-2-Clause-micro-ecc.txt`)
 
-Changed here: `br/bt_acl.c` and `br/bt_safer.c` put a few buffers in the pool (`IN_POOL`), for GR!MM's RAM.
+Changed here: `br/bt_acl.c` and `br/bt_safer.c` put a few buffers in the pool (`IN_POOL`), for GR!MM's RAM;
+`br/bt_acl.c` starts each stream from a fresh SBC encoder (the agreed channel mode) and an empty packet.

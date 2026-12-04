@@ -81,20 +81,40 @@ static int gb_trims(struct ble_rf_trims *t)
 static void gb_attach(void) { bti_attach(); }
 
 /* ---- the audio interrupt: the block, 16-bit, to the SBC encoder (32 frames at a time). 1: it streams */
+/* Each stream begins with GB_HUSH of silence, then GB_RAMP of fade-in: the link's first packets carry nothing loud */
+#define GB_HUSH 13230u                          /* 300 ms */
+#define GB_RAMP 8820u                           /* 200 ms */
 static uint8_t gb_streaming;
+static uint32_t gb_in;                          /* samples sent in this stream */
 static int gb_feed(const int32_t *o, uint32_t n)
 {
     int32_t q[2u * 32u];
-    uint32_t k, m;
+    uint32_t k, m, i;
     int on = 0;
-    if (bta.mode == BTA_OFF)
+    if (bta.mode == BTA_OFF) {
+        gb_in = 0;
         return gb_streaming = 0;
+    }
     for (k = 0; k < n; k += m) {
         m = n - k > 32u ? 32u : n - k;
-        out_usb16(o + 2u * k, q, 2u * m);
+        if (gb_in < GB_HUSH) {
+            for (i = 0; i < 2u * m; i++)
+                q[i] = 0;
+        } else {
+            out_usb16(o + 2u * k, q, 2u * m);
+            if (gb_in < GB_HUSH + GB_RAMP) {
+                int32_t g = (int32_t)((gb_in - GB_HUSH) * 256u / GB_RAMP);
+                for (i = 0; i < 2u * m; i++)
+                    q[i] = q[i] * g >> 8;
+            }
+        }
         on = bt_audio_feed(q, m);
-        if (!on)
+        if (!on) {
+            gb_in = 0;                          /* (not streaming: the next stream starts quiet again) */
             break;
+        }
+        if (gb_in < GB_HUSH + GB_RAMP)
+            gb_in += m;
     }
     gb_streaming = (uint8_t)on;
     return on;

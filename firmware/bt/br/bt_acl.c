@@ -375,13 +375,20 @@ int bt_audio_feed(const int32_t *q15_pcm, uint32_t n)   /* 1: it streams (audio.
         ba_live = 0;
         return 0;
     }
-    if (!ba_live)
+    if (!ba_live) {
         ba_qavg = (bp_mq.w - bp_mq.r) << 8;        /* (the mean from the depth now) */
+        ba_sbc_init_done = 0;                      /* (GR!MM BT: each stream from a clean encoder and an empty packet:
+                                                    * the last stream's state, a half-built packet's frames, or a new
+                                                    * link's other agreement no longer reach the headphones) */
+        ba_mlen = ba_mn = 0;
+        ba_pcm_cnt = 0;
+    }
     ba_live = 1;
     ba_qavg += ((int32_t)((bp_mq.w - bp_mq.r) << 8) - (int32_t)ba_qavg) >> 9;
     if (!ba_sbc_init_done) {
         uint8_t bp_max = ba.conf[3] < BA_BITPOOL ? ba.conf[3] : (uint8_t)BA_BITPOOL;   /* (the agreed range) */
-        bt_sbc_init(&ba_sbc, 44100, bp_max < ba.conf[2] ? ba.conf[2] : bp_max, 1);
+        bt_sbc_init(&ba_sbc, 44100, bp_max < ba.conf[2] ? ba.conf[2] : bp_max, (ba.conf[0] & 0x01u) != 0);   /* (GR!MM BT:
+                                                    * the agreed channel mode: joint stereo, else stereo) */
         ba_sbc_init_done = 1;
     }
     for (i = 0; i < n; i++) {
