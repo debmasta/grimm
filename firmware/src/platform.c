@@ -443,19 +443,25 @@ static void fm1_fault(const fm1_crash_t *c)
     char b[16];
     /* (GR!MM BT: everything the record holds: VEC PC RETS, the guard that tripped (EMU DBG), SP PSR, the uptime, the
      * last branches (ETM): one photo names the fault) */
-    static const char *const L[12] = {"VEC", "PC", "RET", "EMU", "DBG", "SP", "PSR", "UP", "E0", "E1", "E2", "E3"};
-    uint32_t i, t0, v[12] = {c->vec, c->pc, c->rets, c->emu, c->dbg, c->sp, c->psr, c->uptime_ms,
-                             c->etm[0], c->etm[1], c->etm[2], c->etm[3]};
+    static const char *const L[13] = {"VEC", "PC", "RET", "EMU", "DBG", "SP", "PSR", "UP", "E0", "E1", "E2", "E3", "BT"};
+    uint32_t i, t0, v[13] = {c->vec, c->pc, c->rets, c->emu, c->dbg, c->sp, c->psr, c->uptime_ms,
+                             c->etm[0], c->etm[1], c->etm[2], c->etm[3],
+#if GRIMM_BT                                    /* BT: its state, mode, streaming, the inquiry engine's phase (a byte each) */
+                             bta_state() << 24 | (uint32_t)bta.mode << 16 | (uint32_t)gb_streaming << 8 | (bti_st.phase & 255u)
+#else
+                             0
+#endif
+                             };
     fm1_audio_stop();
     lcd_fill(0, 0, 240, 240, RGB(160, 0, 0));
     draw_text_box(0, 4, 240, &FONT_S, APP_NAME " CRASH", C_WHITE, 1);
-    for (i = 0; i < 12u; i++) {
+    for (i = 0; i < 13u; i++) {
         uint32_t k, n = 0;
         for (; L[i][n]; n++) b[n] = L[i][n];
         b[n++] = ' ';
         for (k = 0; k < 8u; k++) b[n + k] = "0123456789ABCDEF"[(v[i] >> (28u - 4u * k)) & 15u];
         b[n + 8u] = 0;
-        draw_text_box(10, 26 + i * 17, 220, &FONT_S, b, C_WHITE, 0);
+        draw_text_box(10, 24 + i * 16, 220, &FONT_S, b, C_WHITE, 0);
     }
     t0 = fm1_ticks();
     while ((uint32_t)(fm1_ticks() - t0) < 8000u * 1000u * FM1_TICKS_PER_US)
