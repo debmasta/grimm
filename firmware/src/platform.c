@@ -64,6 +64,9 @@ static void out_usb16(const int32_t *o, int32_t *u, uint32_t n);   /* (grimm.c: 
 #elif defined DINGHY_HOST
 #include "host.c"                  /* on a computer: a fake FM-1 (firmware/src/host.c) */
 #else
+#ifndef GRIMM_BT
+#define GRIMM_BT 1                              /* GR!MM BT: Bluetooth audio out (btaudio.c) */
+#endif
 #include <stdint.h>
 #include "fm1_time.h"
 #include "fm1_sys.h"
@@ -210,6 +213,7 @@ static void ota_commit(const uint8_t *parm)
 #include "recovery.c"
 
 #include "flash_store.c"                     /* (V3.0: the settings, the samples and the saves in the flash: its own file, so a host test runs them on a simulated chip) */
+#include "btaudio.c"                         /* GR!MM BT: Bluetooth audio out (the stack, its page's calls, what is kept) */
 /* a SysEx frame F0 7D .. F7 (7D: the non-commercial ID; the 7-bit bytes between F0 and F7) is the app's: it takes
  * it with sysex_get / sysex_done (from the main loop) and answers with sysex_send (F0 .. F7, 7-bit). The updater's
  * frames (00 59 ..) are the platform's as before. A frame of the app's left for a second goes: the updater's next
@@ -368,6 +372,11 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
             out_usb16(o + 2u * b, u, 64u);
             uac_tap(u, 32u);
         }
+#if GRIMM_BT
+        if (gb_feed(o, HALF_FRAMES))            /* (streaming to the headphones: the FM-1's own output silent) */
+            for (i = 0; i < HALF_WORDS; i++)
+                o[i] = 0;
+#endif
         fm1_audio_ack_half();
     }
     in_audio = 0;
@@ -381,6 +390,9 @@ static void platform_poll(void)
     int32_t a;
     fm1_wdt_feed();
     usb_retry(fm1_ms);
+#if GRIMM_BT
+    gb_poll();
+#endif
     {                                           /* (rc11: the battery divider ~100 times a second: a supply that sags) */
         static uint32_t bt;
         if (fm1_ms - bt >= 10u) {
@@ -487,6 +499,9 @@ void fm1_cstart(void)
     flash_probe();                              /* (either chip: FL_JEDEC_OK) */
     if (flash_ok)
         fl_plain_window_init();                 /* GR!MM: the flash above 0x93000 (the samples) reads plain through XIP */
+#if GRIMM_BT
+    gb_load();                                  /* (our address, the remembered devices and their keys) */
+#endif
     ota_boot_cleanup();
     lcd_init();
     lcd_fill(0, 0, 240, 240, C_BLACK);
@@ -496,6 +511,9 @@ void fm1_cstart(void)
     usb_start();
     uart_midi_init();                           /* (GR!MM V2: the TRS jack; before TIMER5: port H's RMW) */
     fm1_timer5_start(isr_timer5, 4);
+#if GRIMM_BT
+    gb_attach();                                /* (the radio's interrupts: their vectors before the RAM top is locked; held) */
+#endif
     fm1_guard_lock_top();
     fm1_irq_enable_all();
     app_main();

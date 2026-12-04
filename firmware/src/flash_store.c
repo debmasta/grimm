@@ -55,7 +55,12 @@ static uint32_t crc32(const uint8_t *p, uint32_t n)
 #define GSL_MAGIC 0x4C534747u                   /* "GGSL" */
 #define GSL_AT (SETTINGS_AT + 256u)
 #define GSL_LEN 20u
-static uint8_t gsl_rec[GSL_LEN];                /* the slots in RAM (all empty: zeros) */
+static uint8_t gsl_rec[GSL_LEN];
+#if GRIMM_BT
+static int gb_put(void);                        /* (GR!MM BT: a third record, 512 bytes in: btaudio.c) */
+#else
+static int gb_put(void) { return 0; }
+#endif                /* the slots in RAM (all empty: zeros) */
 static uint8_t set_img[256];                    /* the settings' record as the flash holds it (loaded or saved), */
 static uint32_t set_img_n;                      /* .. and its length (0: none) */
 static int settings_load(void *p, uint32_t n)   /* 0: loaded; else p is untouched */
@@ -112,7 +117,9 @@ static int settings_save(const void *p, uint32_t n)   /* p in RAM, n <= 256 */
     memcpy(set_img, p, n), set_img_n = n;
     if ((rc = settings_put(p, n)) != 0)
         return rc;
-    return gsl_put();   /* (the generative slots: the erase took them) */
+    if ((rc = gsl_put()) != 0)   /* (the generative slots: the erase took them) */
+        return rc;
+    return gb_put();
 }
 static int gsl_save(void)                       /* the generative slots (gsl_rec) to the flash: the sector erased, the settings as the flash had them, this record */
 {
@@ -124,7 +131,9 @@ static int gsl_save(void)                       /* the generative slots (gsl_rec
         return rc;
     if (set_img_n && (rc = settings_put(set_img, set_img_n)) != 0)
         return rc;
-    return gsl_put();
+    if ((rc = gsl_put()) != 0)
+        return rc;
+    return gb_put();
 }
 
 /* ---- GR!MM: the sample area (samples.c) and SysEx for the app. An erase or a write stops everything (the

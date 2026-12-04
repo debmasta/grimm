@@ -253,6 +253,8 @@ static void sx_reply(uint32_t cmd, const uint8_t *a, uint32_t n)
 static uint32_t smp_factory(uint32_t k)
 {
     uint32_t i, c, len = SMP_FACT_LEN[k];
+    if (!len)
+        return 0;                               /* (GR!MM BT: no factory copy of this slot: left as it is) */
     smp[k].ready = 0;
     smp[k].state = SS_EMPTY;
     smp[k].name[0] = 0;
@@ -297,7 +299,7 @@ static uint32_t smp_fix(void)                   /* -> the slots written | failed
     if (!sample_flash())
         return 0;
     for (k = 0; k < SMP_SLOTS; k++)
-        if (!smp[k].ready) {
+        if (!smp[k].ready && SMP_FACT_LEN[k]) {
             if (smp_factory(k)) bad |= 1u << k;
             else ok |= 1u << k;
         }

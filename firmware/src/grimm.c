@@ -116,6 +116,9 @@
  * What platform.c offers: docs/API.md. The chip's rules: docs/RULES.md. */
 #define APP_NAME "GR!MM"                        /* the app, the rescue and the crash screen say this */
 #include "platform.c"
+#ifndef GRIMM_BT
+#define GRIMM_BT 0                              /* (the host and the browser: no Bluetooth) */
+#endif
 #include "dsp.c"
 #include "wear.c"
 #include "samples.c"
@@ -1262,7 +1265,13 @@ static uint32_t set_dirty, set_t;               /* the settings changed, when */
 static volatile int32_t sy_vel;                 /* (V2) SYSTEM 3's VELOCITY (its knob) */
 #define THEME_N 3u                              /* (V3.0 THEMES) the themes there are (ui.c UI_THEMES): EYE, BRUTAL, MINIMAL; set.latch bits 4, 5 hold the one on, bit 6 GLOW */
 static volatile int32_t sy_theme;               /* (V3.0) SYSTEM 3's THEME (its knob 3) */
-static volatile int32_t sy_glow;                /* (V3.0) its GLOW (knob 4; MINIMAL's: the halo round lines and text) */
+static volatile int32_t sy_glow;
+static volatile int32_t gbk_on, gbk_dev, gbk_act;   /* (GR!MM BT) BLUETOOTH's knobs: AUDIO, DEVICE (the list's row), ACTION */
+#if GRIMM_BT
+static int32_t gb_dev_max(void) { uint32_t n = gb_rows(); return n ? (int32_t)n - 1 : 0; }
+#else
+static int32_t gb_dev_max(void) { return 0; }
+#endif                /* (V3.0) its GLOW (knob 4; MINIMAL's: the halo round lines and text) */
 static volatile int32_t sy_col, sy_mch, sy_tune, sy_scr, sy_learn, sy_out, sy_fac, sy_clk, sy_latch;   /* SYSTEM's,
                                                  * SYSTEM 2's, SYSTEM 3's knobs (sy_fac: SAMPLES, 1 RESTORE: OCT+
                                                  * writes the factory ones) */
@@ -1329,7 +1338,7 @@ static char *put_ms(char *s, uint32_t q16)      /* a time, ms in Q16: "5 ms", "1
  * tap opens its first page, again the next (round); SYSTEM is HOME's, held */
 enum { PG_SOUND, PG_SOURCE, PG_ENV, PG_LFO, PG_SCALE, PG_CHORD, PG_SONG, PG_HOME, PG_MIX1, PG_MIX2, PG_SYSTEM,
        PG_SYS2, PG_SOUNDS, PG_PROJECTS, PG_ARP, PG_GRID, PG_PATTERN, PG_TAPE, PG_GRAIN, PG_DELAY, PG_SPACE, PG_PERFORM,
-       PG_TRACK, PG_FMALGO, PG_FMOP, PG_MASTER, PG_DRIVE, PG_SYS3, PG_PDLINE, PG_PDENV, PG_LEVELS, PG_GENSAVE, NPAGE };   /* (the newer last: MIDI LEARN's links keep the pages' numbers they
+       PG_TRACK, PG_FMALGO, PG_FMOP, PG_MASTER, PG_DRIVE, PG_SYS3, PG_PDLINE, PG_PDENV, PG_LEVELS, PG_GENSAVE, PG_BT, NPAGE };   /* (the newer last: MIDI LEARN's links keep the pages' numbers they
                                                  * have; in their button's round by pg_key. TRACK: gone in step 25, its
                                                  * number kept: sys_load moves its links onto HOME) */
 typedef struct {
@@ -1378,7 +1387,9 @@ static const page_t PAGES[NPAGE] = {
                                                  * LINE 2) */
     {"LEVELS", BTN_HOME, 1, 0, 1, {"T1", "T2", "T3", "T4"}},   /* (V3.0: HOME's 4th page, after MIXER 2: KNOB 1..4 are T1..T4's LEVEL, the
                                                  * same value as HOME's VOLUME and MIXER 1's LEVEL; no selected track) */
-    {"GENERATE", BTN_SAVE, 1, 0, 1, {"SLOT", "", "", "ACTION"}},   /* (V3.0: SAVE's third page, after PROJECTS: the four generative slots A..D, each the four tracks' GENERATE; as PROJECTS: LOAD, SAVE, ERASE; gs_do) */
+    {"GENERATE", BTN_SAVE, 1, 0, 1, {"SLOT", "", "", "ACTION"}},
+    {"BLUETOOTH", BTN_HOME, GRIMM_BT, 0, 0, {"AUDIO", "DEVICE", "", "ACTION"}},   /* (GR!MM BT: HOME's 4th SYSTEM page: the
+                                                 * headphones; ACTION on OCT+: SCAN, CONNECT, DISCONNECT, FORGET; btaudio.c) */   /* (V3.0: SAVE's third page, after PROJECTS: the four generative slots A..D, each the four tracks' GENERATE; as PROJECTS: LOAD, SAVE, ERASE; gs_do) */
 };
 static uint32_t pg_key(uint32_t p)              /* its place in its button's round */
 {
@@ -1427,8 +1438,8 @@ static uint32_t page = PG_HOME;
 static uint32_t next_page(uint32_t b)           /* button b tapped: its first page, or (on one of its) the next */
 {
     uint32_t p, first = NPAGE, nx = NPAGE, on = PAGES[page].btn == b && pg_on(page);
-    if (b == BTN_HOME && (page == PG_SYSTEM || page == PG_SYS2 || page == PG_SYS3))
-        return page == PG_SYSTEM ? PG_SYS2 : page == PG_SYS2 ? PG_SYS3 : PG_SYSTEM;
+    if (b == BTN_HOME && (page == PG_SYSTEM || page == PG_SYS2 || page == PG_SYS3 || page == PG_BT))
+        return page == PG_SYSTEM ? PG_SYS2 : page == PG_SYS2 ? PG_SYS3 : page == PG_SYS3 && GRIMM_BT ? PG_BT : PG_SYSTEM;
     for (p = 0; p < NPAGE; p++) {
         if (PAGES[p].btn != b || !pg_on(p)) continue;
         if (first == NPAGE || pg_key(p) < pg_key(first)) first = p;
@@ -1496,6 +1507,7 @@ static volatile int32_t *knob_param(uint32_t pg, uint32_t k)   /* what KNOB k + 
     case PG_GENSAVE: return k == 0u ? &gs_slot : k == 3u ? &gs_act : 0;
     case PG_SYSTEM: return k == 0u ? &sy_col : k == 1u ? &sy_mch : k == 2u ? &sy_tune : &sy_scr;
     case PG_SYS2: return k == 0u ? &sy_learn : k == 1u ? &sy_out : k == 2u ? &sy_fac : &sy_clk;
+    case PG_BT: return !GRIMM_BT ? 0 : k == 0u ? &gbk_on : k == 1u ? &gbk_dev : k == 3u ? &gbk_act : 0;
     case PG_SYS3: return k == 0u ? &sy_latch : k == 1u ? &sy_vel : k == 2u ? &sy_theme : k == 3u && sy_theme == 2 ? &sy_glow : 0;   /* (V2: LATCH, VELOCITY; V3.0: THEME; GLOW in MINIMAL) */
     default: return 0;                          /* (not built yet: the knobs do nothing) */
     }
@@ -1516,7 +1528,7 @@ static int32_t knob_max(uint32_t pg, uint32_t k)
            pg == PG_LFO ? (k == 0u ? 127 : k == 1u ? 100 : k == 2u ? NLFODEST - 1 : NLFOSHAPE - 1) :
            pg == PG_SONG ? (k == 0u ? SONG_N - 1 : k == 1u ? SONG_END : k == 2u ? 16 : NSONGMODE - 1) :
            pg == PG_SYSTEM ? (k == 0u ? 3 : k == 1u ? MCH_MAX : k == 2u ? 50 : 4) : pg == PG_SYS2 ? (k == 3u ? CK_N - 1 : k ? 1 : 2) :
-           pg == PG_SYS3 ? (k == 2u ? (int32_t)THEME_N - 1 : 1) : pg == PG_PDLINE ? (k == 0u ? 8 : k == 1u ? 127 : 1) : pg == PG_PDENV ? (k == 2u ? 63 : 127) :
+           pg == PG_SYS3 ? (k == 2u ? (int32_t)THEME_N - 1 : 1) : pg == PG_BT ? (k == 0u ? 1 : k == 3u ? 3 : gb_dev_max()) : pg == PG_PDLINE ? (k == 0u ? 8 : k == 1u ? 127 : 1) : pg == PG_PDENV ? (k == 2u ? 63 : 127) :
            pg == PG_HOME && k == 3u ? 200 : pg == PG_FMALGO ? (k == 0u ? 31 : k == 1u ? 7 : k == 2u ? 5 : 99) :
            pg == PG_FMOP ? (k ? 99 : 31) : pg == PG_MIX2 ? (k == 1u ? NFTYPE - 1 : k == 2u ? 1 : 127) :
            pg == PG_MASTER ? (k == 2u ? NFTYPE - 1 : k == 3u ? NMPOS - 1 : 127) :
@@ -1677,6 +1689,30 @@ static void hd_say(const char *m)               /* the header says m a moment (c
     hd_msg[i] = 0;
     hd_until = fm1_ms + 1500u;
 }
+#if GRIMM_BT
+/* (GR!MM BT) BLUETOOTH's ACTION, OCT+: SCAN (the headphones in pairing mode: the list fills in ~10 s), CONNECT the
+ * DEVICE row (a new one pairs, then it is remembered), DISCONNECT, FORGET a remembered one */
+static void gb_do(void)
+{
+    char nm[18];
+    switch (clamp(gbk_act, 0, 3)) {
+    case 0: gb_scan(); gbk_on = 1; hd_say("SCANNING (PAIRING MODE ON)"); return;
+    case 1:
+        if (!gb_row((uint32_t)gbk_dev, nm)) { hd_say("NO DEVICE: SCAN FIRST"); return; }
+        if (gb_connect((uint32_t)gbk_dev)) { hd_say("CANNOT CONNECT"); return; }
+        gbk_on = 1, gbk_dev = 0;                /* (it is the first row now) */
+        hd_say("CONNECTING");
+        return;
+    case 2: gb_hangup(); hd_say("DISCONNECTED"); return;
+    default:
+        if (gb_row((uint32_t)gbk_dev, nm) != 1) { hd_say("NOT A PAIRED DEVICE"); return; }
+        gb_forget((uint32_t)gbk_dev);
+        gbk_dev = 0;
+        hd_say("FORGOTTEN");
+        return;
+    }
+}
+#endif
 
 /* (V2) GENERATE's keys, FX held: the black keys from F#3 (BK's): T1 .. T4's tapped (let go, no other key pressed
  * meanwhile): on, off; D#4 MODE, F#4 OCTAVE down, G#4 up, A#4 RANGE: for the tracks' keys held, none held: all four
@@ -2003,7 +2039,7 @@ static void learn_end(const char *m)
 static void learn_knob(uint32_t pg, uint32_t k) /* a knob turned while LEARN waits: the parameter (SYSTEM's, SAVE's,
                                                  * PERFORM's: none) */
 {
-    if (!learn_st || pg == PG_SYSTEM || pg == PG_SYS2 || pg == PG_SYS3 || PAGES[pg].btn == BTN_SAVE || pg == PG_PERFORM ||
+    if (!learn_st || pg == PG_SYSTEM || pg == PG_SYS2 || pg == PG_SYS3 || pg == PG_BT || PAGES[pg].btn == BTN_SAVE || pg == PG_PERFORM ||
         !knob_param(pg, k))
         return;
     if (pg == PG_MIX1 || (pg == PG_HOME && k == 0u) || pg == PG_LEVELS) {   /* (V2: linked as 1.0 linked them, MX_LK; HOME's VOLUME:
@@ -2511,6 +2547,10 @@ static void app_main(void)
             set.nlk = 0;
             set_dirty = 1, set_t = fm1_ms;
             learn_end("ALL LINKS CLEARED");
+#if GRIMM_BT
+        } else if (page == PG_BT) {             /* (GR!MM BT) BLUETOOTH: OCT+ does the ACTION */
+            if (b & (1u << BTN_OCT_UP)) gb_do();
+#endif
         } else if (PAGES[page].btn == BTN_SAVE) {   /* SAVE's menus: OCT+ confirms (the ACTION), OCT- backs out */
             if (b & (1u << BTN_OCT_UP)) sv_do();
             if (b & (1u << BTN_OCT_DOWN)) page = back_page;
@@ -2911,7 +2951,24 @@ static void app_main(void)
             settings_save(&set, sizeof set);
             fg_end();
             set_dirty = 0;
+#if GRIMM_BT
+            gb_dirty = 0;                       /* (the record went with it) */
+#endif
         }
+#if GRIMM_BT
+        if (gb_dirty && gb_settled() && voices_silent() && !playing) {   /* GR!MM BT: a pairing's key, a device forgotten: kept */
+            fg_begin();
+            gb_save();
+            fg_end();
+            gb_dirty = 0;
+        }
+        if (gb_msg) hd_say(gb_msg), gb_msg = 0;
+        if ((gbk_on != 0) != gb_is_on()) {      /* BLUETOOTH's AUDIO turned */
+            gb_on(gbk_on != 0);
+            hd_say(gbk_on ? "BLUETOOTH ON" : "BLUETOOTH OFF");
+        }
+        if (gbk_dev > gb_dev_max()) gbk_dev = gb_dev_max();
+#endif
         {                                       /* (rc9) the overload guard let a voice go: said */
             static uint32_t shed_seen;
             if (shed_n != shed_seen) shed_seen = shed_n, hd_say("CPU FULL: NOTE DROPPED");

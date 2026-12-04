@@ -33,10 +33,18 @@ def main():
         hdr, data, secs, cut = up.build(ROOT / "assets" / "samples" / wav, name, ROOT_NOTE, look=False)   # (as made)
         print(f"slot {k + 1}: {wav} -> {name}, {secs:.2f} s{' (cut)' if cut else ''}, {len(data)} B")
         out.append(f"/* slot {k + 1}: {name}, {wav}, {secs:.2f} s */")
-        out.append(carray(f"SMP_FH{k}", hdr) + carray(f"SMP_FD{k}", data))
+        fd = carray(f"SMP_FD{k}", data)
+        if k == 3:                              # (GR!MM BT: M-SOFT's copy left out, its room to Bluetooth audio)
+            fd = "#if !GRIMM_BT\n" + fd + "#endif\n"
+        out.append(carray(f"SMP_FH{k}", hdr) + fd)
     out.append("static const uint8_t *const SMP_FACT_HDR[SMP_FACT_N] = {" + ", ".join(f"SMP_FH{k}" for k in range(4)) + "};")
+    out.append("#if GRIMM_BT                     /* (no factory copy of slot 4: RESTORE and the power-on fix leave it as it is) */")
+    out.append("static const uint8_t *const SMP_FACT_DATA[SMP_FACT_N] = {SMP_FD0, SMP_FD1, SMP_FD2, 0};")
+    out.append("static const uint32_t SMP_FACT_LEN[SMP_FACT_N] = {sizeof SMP_FD0, sizeof SMP_FD1, sizeof SMP_FD2, 0};")
+    out.append("#else")
     out.append("static const uint8_t *const SMP_FACT_DATA[SMP_FACT_N] = {" + ", ".join(f"SMP_FD{k}" for k in range(4)) + "};")
     out.append("static const uint32_t SMP_FACT_LEN[SMP_FACT_N] = {" + ", ".join(f"sizeof SMP_FD{k}" for k in range(4)) + "};")
+    out.append("#endif")
     path = ROOT / "firmware" / "gen" / "grimm_samples.h"
     with open(path, "w", newline="\n") as f:
         f.write("\n".join(out) + "\n")
