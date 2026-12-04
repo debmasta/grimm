@@ -23,9 +23,9 @@
  * sets the four parameters. The line and the state are in the pool (zero at boot): ~157 KB. */
 
 #define DL_NC 128u                              /* a block at half the rate: app_audio's 256 frames */
-#if GRIMM_BT                                    /* (GR!MM BT: the line 25.6 KB shorter, its room to the Bluetooth stack: TIME up to 2.9 s) */
-#define DL_LEN 64656u                           /* 2900 ms (63945 samples) + the wow's reach + the right side's 9 ms */
-#define DL_CAP_MS 2900u
+#if GRIMM_BT                                    /* (GR!MM BT: the line 27.6 KB shorter, its room to the Bluetooth stack: TIME up to 2.85 s) */
+#define DL_LEN 63656u                           /* 2850 ms (62843 samples) + the wow's reach + the right side's 9 ms */
+#define DL_CAP_MS 2850u
 #else
 #define DL_LEN 77456u                           /* 3500 ms (77175 samples) + the wow's reach + the right side's 9 ms */
 #define DL_CAP_MS 3500u
