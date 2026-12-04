@@ -1,0 +1,75 @@
+# GR!MM MAC (a personal fork of GR!MM, GPL-3.0, with the USB audio macOS 13-15 can see): every push to main builds the
+# firmware on GitHub (JieLi's toolchain and the AC79 SDK's files) and publishes it as the release "dev" (grimm-mac.fwsc)
+name: Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Python
+        run: /usr/bin/python3 -m pip install -q --user --break-system-packages Pillow fonttools
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.jieli
+            ~/fw-AC79_AIoT_SDK
+          key: jieli-v1-${{ runner.os }}
+
+      - name: JieLi toolchain and AC79 SDK files
+        run: |
+          set -e
+          if [ ! -d "$HOME/.jieli/toolchain" ]; then
+            mkdir -p "$HOME/.jieli"
+            curl -fL --retry 3 https://pkgman.jieliapp.com/s/linux-toolchain | tar -xJ -C "$HOME/.jieli"
+            TC="$(ls -d "$HOME"/.jieli/jieli-linux-toolchains-* | sort | tail -1)"
+            ln -sfn "$(basename "$TC")" "$HOME/.jieli/toolchain"
+          fi
+          SDK="$HOME/fw-AC79_AIoT_SDK"; RAW="https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK/raw/AC79NN_SDK_V1.2.1_2023-12-13/cpu/wl82/tools"
+          mkdir -p "$SDK/cpu/wl82/tools/cfg"
+          get() { f="$SDK/cpu/wl82/tools/$1"; [ -f "$f" ] && [ "$(sha256sum "$f" | cut -d' ' -f1)" = "$2" ] && return 0
+                  for i in 1 2 3 4 5; do curl -fsSL -o "$f" "$RAW/$1" && [ "$(sha256sum "$f" | cut -d' ' -f1)" = "$2" ] && return 0; sleep 3; done; echo "no $1"; exit 1; }
+          get uboot.boot 4e3b4c220dc96641cb5a723f41e68ce41d5261ae9434bb33fbd7f2c59976ded4
+          get cfg_tool.bin 276579954f076886a6a7694f65dc71c034a63a2c204b76749065c0ac7b010d1b
+          get cfg/eq_cfg_hw.bin 41167491bffed4651750719c973d2758adeb9021a5670d02d6a53c85ed80ea7d
+
+      - name: USB descriptors (the macOS layout)
+        run: |
+          set -e; d=$(mktemp -d); cp -r firmware tests "$d"/
+          sed -i 's/__asm__ volatile("[cs]sync" ::: "memory");/__asm__ volatile("" ::: "memory");/' "$d"/firmware/hal/*.h
+          cc -DT_CDC=0 -DHALF_FRAMES=256 -o "$d/uac" "$d/tests/uac_test.c" -lm && "$d/uac" | tail -1
+
+      - name: Firmware
+        env:
+          PYTHON: /usr/bin/python3
+        run: set -o pipefail; ./build.sh 2>&1 | tee build.log
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: grimm-mac
+          path: |
+            build/*.fwsc
+            build.log
+
+      - name: Published as the release "dev"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          f="$(ls build/grimm*.fwsc | head -1)"; cp "$f" grimm-mac.fwsc
+          gh release delete dev -y --cleanup-tag 2>/dev/null || true
+          gh release create dev grimm-mac.fwsc --prerelease --target "$GITHUB_SHA" --title "GR!MM MAC (dev)" \
+            --notes "A personal fork of GR!MM (GPL-3.0) whose USB audio macOS 13-15 can see. Built from $GITHUB_SHA."
