@@ -231,10 +231,30 @@ static void gb_poll(void)
     }
 }
 
+/* ---- the radio's start-up, once, before anything starts the stack: some of its steps leave the flash (XIP) unusable
+ * for a moment (hal/fm1_ble_rf.h, group 5's ramp), and GR!MM's audio interrupt reads its tables from the flash: one
+ * read there faulted (DBG 0x10, a bus-invalid read in app_audio, with the radio starting). So: the output faded to
+ * zeros (fg_begin, as a save's), the audio's and the keys' interrupts masked, the start-up, then both back */
+static void fg_begin(void);
+static void fg_end(void);
+static void gb_radio_up(void)
+{
+    if (bti_st.rf_up)
+        return;
+    fg_begin();
+    fm1_irq_mask(FM1_IRQ_ALNK0);
+    fm1_irq_mask(FM1_IRQ_TIMER5);
+    (void)bti_radio_up();
+    fm1_irq_unmask(FM1_IRQ_TIMER5);
+    fm1_irq_unmask(FM1_IRQ_ALNK0);
+    fg_end();
+}
+
 /* ---- the page's calls */
 static void gb_on(int on)
 {
     if (on) {
+        gb_radio_up();
         if (bta.mode == BTA_OFF) {
             bta_start(BTA_MAN);
             if (bta.nmem && bta_page(bta.mem[0].addr))   /* (the last device used: connected again, a few tries) */
@@ -248,6 +268,7 @@ static void gb_on(int on)
 static int gb_is_on(void) { return bta.mode != BTA_OFF; }
 static void gb_scan(void)
 {
+    gb_radio_up();
     if (bta.mode == BTA_OFF)
         bta_start(BTA_MAN);
     bta_scan(1);
@@ -288,6 +309,7 @@ static int gb_row(uint32_t r, char *name)       /* row r's name (17 bytes) -> 1 
 static int gb_connect(uint32_t r)               /* -> 0 paging, -1 nothing there */
 {
     int f;
+    gb_radio_up();
     if (bta.mode == BTA_OFF)
         bta_start(BTA_MAN);
     gb_tries = 0;
