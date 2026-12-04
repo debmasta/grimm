@@ -60,19 +60,7 @@ jobs:
 
       - name: Symbols (for a crash screen's addresses)
         run: |
-          TC="$HOME/.jieli/toolchain/common/bin"; "$TC/objdump" -t build/grimm.elf | grep -E " F | O " | sort > syms.txt; wc -l syms.txt
-          python3 - <<'PY'
-          import re
-          syms=[]
-          for l in open("syms.txt"):
-              m=re.match(r"^([0-9a-f]+)\s.*\s([0-9a-f]+)\s+(\S+)$", l.strip())
-              if m: syms.append((int(m[1],16),int(m[2],16),m[3]))
-          for a in (0x0200DDC2, 0x0200D16A):
-              hit=[s for s in syms if s[0] <= a < s[0]+max(s[1],1)]
-              print(hex(a), [(n, hex(a-b)) for b,z,n in hit])
-          PY
-          grep -n -B2 -A14 "^ *200ddc2:\|^ *200dd[a-b][0-9a-f]:" build/grimm.dis | head -60 || true
-          grep -n -B6 -A2 "^ *200d16a:" build/grimm.dis | head -20 || true
+          "$HOME/.jieli/toolchain/common/bin/objdump" -t build/grimm.elf | grep -E " F | O " | sort > syms.txt; cat syms.txt
 
       - uses: actions/upload-artifact@v4
         with:
