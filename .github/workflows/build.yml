@@ -58,6 +58,11 @@ jobs:
           PYTHON: /usr/bin/python3
         run: set -o pipefail; ./build.sh 2>&1 | tee build.log
 
+      - name: Symbols (for a crash screen's addresses)
+        run: |
+          TC="$HOME/.jieli/toolchain/common/bin"; "$TC/objdump" -t build/grimm.elf | grep -E " F | O " | sort > syms.txt; wc -l syms.txt
+          for a in 0x0200DDC2 0x0200D16A; do echo "== $a"; "$TC/objdump" -d --start-address=$(( a - 48 )) --stop-address=$(( a + 16 )) build/grimm.elf | tail -n +7; done
+
       - uses: actions/upload-artifact@v4
         with:
           name: grimm-mac
