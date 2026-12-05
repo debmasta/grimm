@@ -472,7 +472,7 @@ static void fm1_fault(const fm1_crash_t *c)
     }
     t0 = fm1_ticks();
 #if GRIMM_BT
-    {   /* (GR!MM BT) the screen stays until a button or a key is pressed (after 1 s), or 10 minutes: time for a photo */
+    {   /* (GR!MM BT) the screen stays until a button or a key is pressed (after 3 s; letting go doesn't count), or 10 minutes: time for a photo */
         uint8_t was[FM1_NCOL];
         uint32_t p, hit = 0, secs = 0;
         fm1_input_scan();
@@ -482,9 +482,10 @@ static void fm1_fault(const fm1_crash_t *c)
             fm1_input_scan();
             if ((uint32_t)(fm1_ticks() - t0) >= 1000000u * FM1_TICKS_PER_US)
                 t0 += 1000000u * FM1_TICKS_PER_US, secs++;
-            if (secs)
-                for (p = 0; p < FM1_NCOL; p++)
-                    if (fm1_in.raw[p] != was[p]) hit = 1;
+            for (p = 0; p < FM1_NCOL; p++) {    /* (a key let go is no press: one held at the crash leaves it be) */
+                if (secs >= 3u && (fm1_in.raw[p] & ~was[p])) hit = 1;
+                was[p] &= fm1_in.raw[p];
+            }
         }
     }
 #else
