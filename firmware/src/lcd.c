@@ -19,10 +19,17 @@ static void lcd_spin(uint32_t n)
         ;
 }
 
+#if GRIMM_BT
+static void gb_idle(void);          /* (GR!MM BT: the headphones' audio, while the screen is drawn: btaudio.c) */
+#define GB_IDLE() gb_idle()
+#else
+#define GB_IDLE() ((void)0)
+#endif
 static void lcd_sync(void)          /* finish the running transfer (before touching its buffer) */
 {
     if (!lcd_busy)
         return;
+    GB_IDLE();                      /* (the transfer runs on: its wait does the Bluetooth's work first) */
     fm1_lcd_wait();
     fm1_lcd_deselect();
     lcd_busy = 0;
@@ -90,6 +97,7 @@ static void lcd_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint1
 {
     if (!w || !h)
         return;
+    GB_IDLE();
     lcd_window(x, y, x + w - 1u, y + h - 1u);
     lcd_data(px, w * h * 2u);
 }

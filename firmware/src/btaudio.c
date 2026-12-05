@@ -18,7 +18,7 @@
 #define GRIMM_BT 0
 #endif
 #if GRIMM_BT
-#define GB_REV "BT8"                            /* this build (the crash screen and BLUETOOTH show it: which one runs) */
+#define GB_REV "BT9"                            /* this build (the crash screen and BLUETOOTH show it: which one runs) */
 #define FELUCCA_BT_AUDIO 1
 #define FELUCCA_FLASH 1
 #define FELUCCA_BT_AFH 1                        /* the channels a headset fails on leave the hopping (bt_afh.c) */
@@ -227,10 +227,25 @@ static int gb_settled(void)                     /* nothing half-way on the radio
 static uint8_t gb_tries;
 static uint32_t gb_t;
 static const char *gb_msg;                      /* a line for the header (the page shows it), once */
+/* the screen's drawing calls this between its pieces (lcd.c): the ring emptied there too, so a page change or a
+ * turned knob no longer leaves the headphones without sound. Only once the main loop runs, never twice at once,
+ * never on the crash screen */
+static uint8_t gb_loop_ok, gb_pumping;
+static void gb_idle(void)
+{
+    if (!gb_loop_ok || gb_pumping)
+        return;
+    gb_pumping = 1;
+    gb_pump();
+    gb_pumping = 0;
+}
 static void gb_poll(void)
 {
+    gb_loop_ok = 1;
     bti_poll();
+    gb_pumping = 1;
     gb_pump();
+    gb_pumping = 0;
     if (bta.key_new) {                          /* (our address made, a device bonded or forgotten: kept when quiet) */
         bta.key_new = 0;
         gb_to_rec();

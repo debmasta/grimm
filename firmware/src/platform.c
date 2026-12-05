@@ -443,6 +443,9 @@ static void fm1_fault(const fm1_crash_t *c)
     char b[16];
     /* (GR!MM BT: everything the record holds: VEC PC RETS, the guard that tripped (EMU DBG), SP PSR, the uptime, the
      * last branches (ETM): one photo names the fault) */
+#if GRIMM_BT
+    gb_loop_ok = 0;                             /* (no Bluetooth work from the screen's drawing here) */
+#endif
     static const char *const L[13] = {"VEC", "PC", "RET", "EMU", "DBG", "SP", "PSR", "UP", "E0", "E1", "E2", "E3", "BT"};
     uint32_t i, t0, v[13] = {c->vec, c->pc, c->rets, c->emu, c->dbg, c->sp, c->psr, c->uptime_ms,
                              c->etm[0], c->etm[1], c->etm[2], c->etm[3],
@@ -468,8 +471,26 @@ static void fm1_fault(const fm1_crash_t *c)
         draw_text_box(10, 24 + i * 16, 220, &FONT_S, b, C_WHITE, 0);
     }
     t0 = fm1_ticks();
+#if GRIMM_BT
+    {   /* (GR!MM BT) the screen stays until a button or a key is pressed (after 1 s), or 10 minutes: time for a photo */
+        uint8_t was[FM1_NCOL];
+        uint32_t p, hit = 0, secs = 0;
+        fm1_input_scan();
+        for (p = 0; p < FM1_NCOL; p++) was[p] = fm1_in.raw[p];
+        while (!hit && secs < 600u) {           /* (seconds counted: the 24 MHz ticks wrap every ~3 minutes) */
+            fm1_wdt_feed();
+            fm1_input_scan();
+            if ((uint32_t)(fm1_ticks() - t0) >= 1000000u * FM1_TICKS_PER_US)
+                t0 += 1000000u * FM1_TICKS_PER_US, secs++;
+            if (secs)
+                for (p = 0; p < FM1_NCOL; p++)
+                    if (fm1_in.raw[p] != was[p]) hit = 1;
+        }
+    }
+#else
     while ((uint32_t)(fm1_ticks() - t0) < 8000u * 1000u * FM1_TICKS_PER_US)
         fm1_wdt_feed();
+#endif
     hl_boot.clean = 1;                          /* (the fault is counted: fm1_crash) */
     fm1_reboot();
 }
