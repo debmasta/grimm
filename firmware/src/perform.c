@@ -20,6 +20,12 @@ enum { PR_NONE, PR_TAPE, PR_BACK, PR_STUT };    /* the reader: what it plays */
 enum { TS_RUN, TS_STOP, TS_DIP, TS_UP };        /* TAPE: its speed falling, at a jump, rising */
 
 static int16_t pf_buf[PF_LEN] __attribute__((section(".pool")));
+#include "pk.h"                                 /* (GR!MM BT fork) the tricks' settings */
+static const uint32_t PK_SEMI[25] = {32768, 34716, 36781, 38968, 41285, 43740, 46341, 49097, 52016, 55109, 58386, 61858,
+                                     65536, 69433, 73562, 77936, 82570, 87480, 92682, 98193, 104032, 110218, 116772,
+                                     123715, 131072};   /* 2^(s/12), Q16, s = -12 .. +12 */
+static uint32_t pf_vf;                          /* audio: TAPE's slowing, the fraction (Q8 of Q16) */
+static int32_t pf_sg = 32767;                   /* audio: STUTTER's gain (DECAY: down a loop) */
 static uint32_t pf_wc;                          /* audio: history samples written (the next: pf_wc % PF_LEN) */
 static uint32_t pf_cur, pf_want;                /* audio: the reader's trick; the one wanted (crossfade between) */
 static int32_t pf_m;                            /* audio: the reader's share of the output (Q15) */
@@ -44,16 +50,18 @@ static uint32_t pf_beat(void)                   /* a beat (history samples): the
 static void pf_begin(uint32_t r)                /* audio: the reader starts trick r (its loop from the history now) */
 {
     pf_cur = r, pf_rf = 0;
-    if (r == PR_STUT) {                         /* the last 1/16, forward */
-        pf_ll = pf_beat() / 4u;
+    if (r == PR_STUT) {                         /* the last 1/64 .. 1/4 (SIZE), forward */
+        static const uint8_t DIV[5] = {16, 8, 4, 2, 1};
+        pf_ll = pf_beat() / DIV[clamp(pk[PK_SSIZE], 0, 4)];
+        pf_sg = 32767;
         pf_ll = pf_ll > PF_LEN - 2u * PF_EDGE ? PF_LEN - 2u * PF_EDGE : pf_ll;
         pf_ls = pf_wc - pf_ll, pf_rp = pf_ls;
-    } else if (r == PR_BACK) {                  /* the last beat, backwards */
-        pf_ll = pf_beat();
+    } else if (r == PR_BACK) {                  /* the last 1/16, 1/8 or beat (SIZE), backwards */
+        pf_ll = pf_beat() >> (2 - clamp(pk[PK_RSIZE], 0, 2));
         pf_ll = pf_ll > PF_LEN - 2u * PF_EDGE ? PF_LEN - 2u * PF_EDGE : pf_ll;
         pf_ls = pf_wc - 1u, pf_rp = pf_ls;
     } else if (r == PR_TAPE) {                  /* from now, slowing */
-        pf_rp = pf_wc - 2u, pf_v = 65536, pf_tg = 32767, pf_ts = TS_STOP;
+        pf_rp = pf_wc - 2u, pf_v = 65536, pf_tg = 32767, pf_ts = TS_STOP, pf_vf = 0;
     }
 }
 static int32_t pf_read(void)                    /* audio: the reader's sample, a history sample on (half a frame:
@@ -62,11 +70,22 @@ static int32_t pf_read(void)                    /* audio: the reader's sample, a
     uint32_t k;
     int32_t y, e;
     switch (pf_cur) {
-    case PR_STUT:
+    case PR_STUT: {                             /* (PITCH: read faster or slower; GATE: its end silent; DECAY) */
+        uint32_t gl = pf_ll * (uint32_t)clamp(pk[PK_SGATE], 1, 10) / 10u;
         k = pf_rp - pf_ls;
-        y = pf_buf[pf_rp % PF_LEN];
-        if (++pf_rp - pf_ls >= pf_ll) pf_rp = pf_ls;
-        break;
+        y = (int32_t)((int64_t)pf_at(pf_rp, pf_rf) * pf_sg >> 15);
+        pf_rf += PK_SEMI[clamp(pk[PK_SPITCH], -12, 12) + 12];
+        pf_rp += pf_rf >> 16, pf_rf &= 0xFFFFu;
+        if (pf_rp - pf_ls >= pf_ll) {
+            pf_rp = pf_ls, pf_rf = 0;
+            pf_sg = pf_sg * (10 - clamp(pk[PK_SDECAY], 0, 9)) / 10;
+        }
+        if (k >= gl) return 0;
+        e = k < PF_EDGE ? (int32_t)k * 512 : 32767;
+        k = gl - k;
+        if (k < PF_EDGE && (int32_t)k * 512 < e) e = (int32_t)k * 512;
+        return y * e >> 15;
+    }
     case PR_BACK:
         k = pf_ls - pf_rp;
         y = pf_buf[pf_rp % PF_LEN];
@@ -76,13 +95,19 @@ static int32_t pf_read(void)                    /* audio: the reader's sample, a
         y = pf_at(pf_rp, pf_rf);
         pf_rf += (uint32_t)pf_v;
         pf_rp += pf_rf >> 16, pf_rf &= 0xFFFFu;
-        if (pf_ts == TS_STOP) pf_v = pf_v > 3 ? pf_v - 3 : 0;   /* (1 to 0 over ~1 s: 65536 / 22050) */
+        if (pf_ts == TS_STOP) {                 /* (1 to DEPTH's floor over STOP's time) */
+            int32_t lo = 65536 * (10 - clamp(pk[PK_TDEPTH], 1, 10)) / 10;
+            pf_vf += 7609u / (uint32_t)clamp(pk[PK_TSTOP], 1, 40);   /* (Q8 of Q16 a sample: 65536 over STOP x 22050) */
+            pf_v -= (int32_t)(pf_vf >> 8), pf_vf &= 255u;
+            if (pf_v < lo) pf_v = lo;
+        }
         else if (pf_ts == TS_UP && (pf_v += (int32_t)pf_dt) >= 65536) pf_v = 65536, pf_ts = TS_RUN;
         e = pf_v < 16384 ? pf_v * 2 : 32767;
         if (pf_ts == TS_DIP) {                  /* let go: out, the jump (back to where a rise from this speed ends
                                                  * in time), in */
             if ((pf_tg -= 512) <= 0) {
-                uint32_t up = (uint32_t)(65536 - pf_v) * 6615u >> 16;   /* (the rise: 0.3 s from 0) */
+                uint32_t up = (uint32_t)(65536 - pf_v) * ((uint32_t)clamp(pk[PK_TBACK], 0, 20) * 1102u) >> 16;   /* (the
+                                                 * rise: RETURN's time from 0; 0: at once) */
                 pf_tg = 0, pf_ts = TS_UP;
                 pf_dt = up ? (uint32_t)(65536 - pf_v) / up + 1u : 65536u;
                 pf_rp = pf_wc - 1u - (uint32_t)((uint64_t)(65536 - pf_v) * up >> 17), pf_rf = 0;
@@ -144,15 +169,18 @@ static void perform_run(int32_t *out, uint32_t n)   /* the tricks on the output 
         out[2u * i + 1u] = r + ((y - r) * (pf_m >> 3) >> 12);
     }
     /* FILTER DOWN (low-pass), UP (high-pass): the cutoff moves a block at a time; wet in and out ~5 ms */
-    pf_lc = h >> PF_FDOWN & 1u ? (pf_lc > (20 << 8) + 82 ? pf_lc - 82 : 20 << 8) :      /* (~2 s down, */
-            (pf_lc < (127 << 8) - 330 ? pf_lc + 330 : 127 << 8);                         /* ~0.5 s back) */
-    pf_hc = h >> PF_FUP & 1u ? (pf_hc < (96 << 8) - 63 ? pf_hc + 63 : 96 << 8) : (pf_hc > 250 ? pf_hc - 250 : 0);
+    {   /* (TIME: down, up over 0.2 .. 4 s; ~0.5 s back) */
+        int32_t sd = 1592 / clamp(pk[PK_FDT], 2, 40), su = 1429 / clamp(pk[PK_FUT], 2, 40);
+        pf_lc = h >> PF_FDOWN & 1u ? (pf_lc > (20 << 8) + sd ? pf_lc - sd : 20 << 8) :
+                (pf_lc < (127 << 8) - 330 ? pf_lc + 330 : 127 << 8);
+        pf_hc = h >> PF_FUP & 1u ? (pf_hc < (96 << 8) - su ? pf_hc + su : 96 << 8) : (pf_hc > 250 ? pf_hc - 250 : 0);
+    }
     if (pf_lc >= (127 << 8) && !pf_lw && pf_hc <= 0 && !pf_hw) {   /* (both open, dry: nothing to do) */
         for (c = 0; c < 2u; c++) pf_st[c][0] = pf_st[c][1] = pf_st[c][2] = pf_st[c][3] = 0;
         return;
     }
-    tsvf_coef_k(&lc, pf_lc, 4096);              /* (a little resonance: a DJ's filter) */
-    tsvf_coef_k(&hc, pf_hc, 4096);
+    tsvf_coef_k(&lc, pf_lc, 4096 - 340 * clamp(pk[PK_FDR], 0, 10));   /* (a little resonance: a DJ's filter; RESO: more) */
+    tsvf_coef_k(&hc, pf_hc, 4096 - 340 * clamp(pk[PK_FUR], 0, 10));
     for (i = 0; i < n; i++) {
         int32_t lt = pf_lc < (127 << 8) ? 32767 : 0, ht = pf_hc > 0 ? 32767 : 0;
         pf_lw = pf_toward(pf_lw, lt, 150), pf_hw = pf_toward(pf_hw, ht, 150);   /* (~5 ms) */
@@ -161,7 +189,7 @@ static void perform_run(int32_t *out, uint32_t n)   /* the tricks on the output 
             x = clamp(x, -140000, 140000);
             f = tsvf_lp(&lc, x, &pf_st[c][0], &pf_st[c][1]);
             x += (f - x) * (pf_lw >> 3) >> 12;
-            f = pf_hp(&hc, 4096, x, &pf_st[c][2], &pf_st[c][3]);
+            f = pf_hp(&hc, 4096 - 340 * clamp(pk[PK_FUR], 0, 10), x, &pf_st[c][2], &pf_st[c][3]);
             out[2u * i + c] = x + ((f - x) * (pf_hw >> 3) >> 12);
         }
     }

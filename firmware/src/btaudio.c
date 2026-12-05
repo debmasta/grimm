@@ -18,7 +18,7 @@
 #define GRIMM_BT 0
 #endif
 #if GRIMM_BT
-#define GB_REV "BT9"                            /* this build (the crash screen and BLUETOOTH show it: which one runs) */
+#define GB_REV "BT10"                            /* this build (the crash screen and BLUETOOTH show it: which one runs) */
 #define FELUCCA_BT_AUDIO 1
 #define FELUCCA_FLASH 1
 #define FELUCCA_BT_AFH 1                        /* the channels a headset fails on leave the hopping (bt_afh.c) */
@@ -63,6 +63,7 @@ static int con_word(const char **p, const char *w)
 }
 
 #include "../bt/br/bt_audio.h"
+#include "pk.h"                                 /* (the FX tricks' settings: kept in the record) */
 struct ble_rf_trims;
 static int gb_trims(struct ble_rf_trims *t);
 #define BTI_RADIO_TRIMS gb_trims                /* (bt_inq.c bti_radio_up: the board's constants, 187 measured) */
@@ -158,7 +159,10 @@ static void gb_pump(void)                       /* the main loop: what the ring 
 struct gb_rec {
     uint8_t own[6], own_set, nmem;
     struct bta_mem mem[BTA_MEMS];
+    int8_t pk[12];                              /* (the FX tricks' settings: perform.c pk; a record without them: the defaults) */
 };
+#define GB_REC_V1 (sizeof(struct gb_rec) - 12u)  /* (the record before the tricks' settings) */
+_Static_assert(NPK == 12, "the record holds the 12 tricks' settings");
 static struct gb_rec gb_rec IN_POOL;            /* as the flash holds it (or will) */
 static uint8_t gb_dirty;
 static void gb_from_rec(void)
@@ -168,20 +172,29 @@ static void gb_from_rec(void)
     ble_cpy((uint8_t *)bta.mem, (const uint8_t *)gb_rec.mem, sizeof bta.mem);
     bta.nmem = gb_rec.nmem <= BTA_MEMS ? gb_rec.nmem : 0u;
 }
+static void gb_pk_in(void)                      /* the tricks' settings from the record (each kept in its range) */
+{
+    uint32_t i;
+    for (i = 0; i < 12u; i++)
+        pk[i] = gb_rec.pk[i] < PK_MIN[i] ? PK_MIN[i] : gb_rec.pk[i] > PK_MAX[i] ? PK_MAX[i] : gb_rec.pk[i];
+}
 static void gb_to_rec(void)
 {
     ble_cpy(gb_rec.own, bta.own, sizeof bta.own);
     gb_rec.own_set = bta.own_set;
     ble_cpy((uint8_t *)gb_rec.mem, (const uint8_t *)bta.mem, sizeof gb_rec.mem);
     gb_rec.nmem = bta.nmem;
+    {
+        uint32_t i;
+        for (i = 0; i < 12u; i++)
+            gb_rec.pk[i] = pk[i];
+    }
 }
 #define GB_AT (SETTINGS_AT + 512u)
 static int gb_put(void)                         /* the record into the erased sector (none while nothing is kept) */
 {
     uint8_t b[12 + sizeof gb_rec];
     uint32_t h[3] = {GB_MAGIC, (uint32_t)sizeof gb_rec, crc32((const uint8_t *)&gb_rec, sizeof gb_rec)};
-    if (!gb_rec.own_set && !gb_rec.nmem)
-        return 0;
     memcpy(b, h, sizeof h);
     memcpy(b + 12, &gb_rec, sizeof gb_rec);
     return fs_write(GB_AT, b, sizeof b);
@@ -191,13 +204,18 @@ static void gb_load(void)                       /* at power-on (a bad or no reco
     static uint8_t b[12 + sizeof gb_rec] IN_POOL;
     uint32_t h[3];
     memset(&gb_rec, 0, sizeof gb_rec);
+    {
+        uint32_t i;
+        for (i = 0; i < 12u; i++) gb_rec.pk[i] = PK_DEF[i];
+    }
     if (!flash_ok || st_read(GB_AT, b, sizeof b))
         return;
     memcpy(h, b, sizeof h);
-    if (h[0] != GB_MAGIC || h[1] != sizeof gb_rec || crc32(b + 12, sizeof gb_rec) != h[2])
+    if (h[0] != GB_MAGIC || (h[1] != sizeof gb_rec && h[1] != GB_REC_V1) || crc32(b + 12, h[1]) != h[2])
         return;
-    memcpy(&gb_rec, b + 12, sizeof gb_rec);
+    memcpy(&gb_rec, b + 12, h[1]);              /* (a record before the tricks' settings: theirs stay the defaults) */
     gb_from_rec();
+    gb_pk_in();
 }
 static int gb_save(void)                        /* the sector erased, the settings and the generative slots as the flash had them, this record */
 {

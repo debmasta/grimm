@@ -1689,6 +1689,42 @@ static void hd_say(const char *m)               /* the header says m a moment (c
     hd_msg[i] = 0;
     hd_until = fm1_ms + 1500u;
 }
+/* (GR!MM BT fork) the tricks' settings: a trick's key held (FX + it), KNOB 1..4 set it (perform.c pk), the header
+ * says the value. TAPE STOP: STOP, RETURN, DEPTH; REVERSE: SIZE; STUTTER: SIZE, PITCH, DECAY, GATE; FILTER DOWN, UP:
+ * TIME, RESO. Kept (BT build: btaudio.c's record) */
+static uint8_t pk_dirty;
+static int pf_edit(uint32_t k, int32_t d)       /* -> 1: a trick's knob (taken) */
+{
+    static const int8_t MAP[NPF][4] = {         /* PF_ order: REV, ECHO, TAPE, BACK, FDOWN, FUP, STUT (-1: none) */
+        {-1, -1, -1, -1}, {-1, -1, -1, -1}, {PK_TSTOP, PK_TBACK, PK_TDEPTH, -1}, {PK_RSIZE, -1, -1, -1},
+        {PK_FDT, PK_FDR, -1, -1}, {PK_FUT, PK_FUR, -1, -1}, {PK_SSIZE, PK_SPITCH, PK_SDECAY, PK_SGATE}};
+    static const char *const SZ[5] = {"1/64", "1/32", "1/16", "1/8", "1/4"};
+    char m[24], *q;
+    uint32_t t;
+    int32_t i, v;
+    for (t = 0; t < NPF && !(pf_held >> t & 1u && MAP[t][k] >= 0); t++)
+        ;
+    if (t >= NPF)
+        return 0;
+    i = MAP[t][k];
+    v = clamp(pk[i] + d, PK_MIN[i], PK_MAX[i]);
+    pk[i] = (int8_t)v;
+    pk_dirty = 1;
+    switch (i) {
+    case PK_TSTOP: q = put_s(m, "STOP "); q = put_u(q, (uint32_t)v / 10u); q = put_s(q, "."); q = put_u(q, (uint32_t)v % 10u); put_s(q, " S"); break;
+    case PK_TBACK: q = put_s(m, "RETURN "); put_s(put_u(q, (uint32_t)v * 50u), " MS"); break;
+    case PK_TDEPTH: q = put_s(m, "DEPTH "); put_s(put_u(q, (uint32_t)v * 10u), "%"); break;
+    case PK_RSIZE: q = put_s(m, "REVERSE "); put_s(q, SZ[2 + v]); break;
+    case PK_SSIZE: q = put_s(m, "STUTTER "); put_s(q, SZ[v]); break;
+    case PK_SPITCH: q = put_s(m, v < 0 ? "PITCH -" : "PITCH +"); put_u(q, (uint32_t)(v < 0 ? -v : v)); break;
+    case PK_SDECAY: q = put_s(m, "DECAY "); put_s(put_u(q, (uint32_t)v * 10u), "%"); break;
+    case PK_SGATE: q = put_s(m, "GATE "); put_s(put_u(q, (uint32_t)v * 10u), "%"); break;
+    case PK_FDT: case PK_FUT: q = put_s(m, i == PK_FDT ? "DOWN " : "UP "); q = put_u(q, (uint32_t)v / 10u); q = put_s(q, "."); q = put_u(q, (uint32_t)v % 10u); put_s(q, " S"); break;
+    default: q = put_s(m, "RESO "); put_u(q, (uint32_t)v); break;
+    }
+    hd_say(m);
+    return 1;
+}
 #if GRIMM_BT
 /* (GR!MM BT) BLUETOOTH's ACTION, OCT+: SCAN (the headphones in pairing mode: the list fills in ~10 s), CONNECT the
  * DEVICE row (a new one pairs, then it is remembered), DISCONNECT, FORGET a remembered one */
@@ -2757,9 +2793,11 @@ static void app_main(void)
             }
 
         for (k = 0; k < 4u; k++)                /* KNOB 1..4: the page's four (SEL held: SEQ's pages, the step's locks;
-                                                 * SEL let go then: no chord mode) */
+                                                 * SEL let go then: no chord mode; (GR!MM BT fork) a trick's key held:
+                                                 * that trick's settings, pf_edit) */
             if ((d = enc_take(ENC_KNOB1 + k)) != 0) {
-                if ((b_down >> BTN_SEL & 1u) && PAGES[page].btn == BTN_SEQ) lock_turn(k, d);
+                if (pf_edit(k, d)) t_touch = fm1_ms;
+                else if ((b_down >> BTN_SEL & 1u) && PAGES[page].btn == BTN_SEQ) lock_turn(k, d);
                 else knob_turn(page, k, d), learn_knob(page, k);   /* (LEARN: this one's parameter) */
                 if (page == PG_HOME) home_say(k);   /* (HOME: what it changed, in the header a moment) */
                 if (page == PG_LEVELS) levels_say(k);   /* (V3.0: LEVELS: track k's, in the header) */
@@ -2962,6 +3000,7 @@ static void app_main(void)
             fg_end();
             gb_dirty = 0;
         }
+        if (pk_dirty) gb_to_rec(), gb_dirty = 1, pk_dirty = 0;   /* (the tricks' settings: kept when quiet) */
         gb_poll();                              /* (the stack's receptions: the main loop's, never inside a flash window's wait) */
         if (gb_msg) hd_say(gb_msg), gb_msg = 0;
         if ((gbk_on != 0) != gb_is_on()) {      /* BLUETOOTH's AUDIO turned */
